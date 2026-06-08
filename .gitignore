@@ -6,3 +6,5 @@ data/*.db
 secrets/
 .DS_Store
 .idea/
+.claude/
+.claude/
