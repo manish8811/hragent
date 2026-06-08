@@ -96,3 +96,37 @@ secrets/             OAuth client JSON + cached token
 ```
 
 Full API reference: `/docs` while the server is running.
+
+---
+
+## Hosting it (switching to Postgres)
+
+The bundled SQLite (`data/hragent.db`) is fine for local single-admin use, but if you put HRagent on a real server you almost certainly want a hosted Postgres instead — SQLite is a file on disk, so it doesn't survive most cloud restarts and can't be backed up by your provider.
+
+The app code doesn't care which one you point it at; SQLAlchemy abstracts both. Steps:
+
+1. **Provision a Postgres database.** Any provider works — Supabase, Neon, Railway, Render, RDS. Grab the connection string.
+2. **Install the Postgres driver:**
+
+   ```bash
+   pip install 'psycopg[binary]'
+   ```
+
+3. **Set `DATABASE_URL` in `.env`** to that connection string in SQLAlchemy form:
+
+   ```
+   DATABASE_URL=postgresql+psycopg://user:pass@host:5432/hragent
+   ```
+
+4. **Restart the server.** On first boot `init_db()` runs `Base.metadata.create_all()`, which builds the schema on the empty Postgres. Then `python seed.py` to populate the roster.
+
+A few production-only tweaks to make at the same time:
+
+- **HTTPS:** flip `https_only=False` → `True` in `app/main.py`'s `SessionMiddleware` setup once you're behind TLS, so the session cookie is only sent over secure connections.
+- **`SESSION_SECRET`:** make sure `.env` has a long random value (`python -c "import secrets; print(secrets.token_urlsafe(48))"`), not the placeholder.
+- **OAuth redirect URIs:** add your production URL (e.g. `https://hragent.yourdomain.com/auth/callback`) to the *Authorized redirect URIs* on the Web Application OAuth client in Google Cloud Console.
+- **Backups:** the rolling `.bak` / `.bak.prev` files in `app/db.py` are SQLite-only — on Postgres, rely on your provider's automated snapshots / point-in-time recovery.
+
+### Moving existing SQLite data to Postgres
+
+For a tool this small, the easiest path is to re-run `python seed.py` on the hosted side with your real roster in the `EMPLOYEES` list — leaves and emails repopulate organically as you log them. If you need to bring over historical leaves too, dump the SQLite tables (`sqlite3 data/hragent.db .dump > dump.sql`), strip the SQLite-specific syntax, and replay into Postgres. At 10–15 people that's rarely worth it.
